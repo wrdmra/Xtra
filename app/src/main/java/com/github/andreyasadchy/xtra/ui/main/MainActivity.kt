@@ -154,6 +154,11 @@ class MainActivity : AppCompatActivity() {
         applyTheme()
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        if (packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) {
+            highlightFocusedCards()
+            // empty full-screen container would catch UP from the first row; player keys go through handleTvKey
+            binding.playerContainer.isFocusable = false
+        }
         setNavBarColor(resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT)
         val ignoreCutouts = prefs.getBoolean(C.UI_DRAW_BEHIND_CUTOUTS, false)
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, windowInsets ->
@@ -659,6 +664,29 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private var lastFocusedCard: java.lang.ref.WeakReference<View>? = null
+
+    /** TV remote: list cards have no focus state of their own, so outline the focused one. */
+    private fun highlightFocusedCards() {
+        val width = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_DIP, 3f, resources.displayMetrics).toInt()
+        window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { oldFocus, newFocus ->
+            (oldFocus as? com.google.android.material.card.MaterialCardView)?.let { card ->
+                (card.getTag(R.id.tv_card_stroke) as? Pair<*, *>)?.let { (oldWidth, oldColor) ->
+                    card.strokeWidth = oldWidth as Int
+                    card.setStrokeColor(oldColor as android.content.res.ColorStateList?)
+                }
+            }
+            (newFocus as? com.google.android.material.card.MaterialCardView)?.let { card ->
+                lastFocusedCard = java.lang.ref.WeakReference(card)
+                if (card.getTag(R.id.tv_card_stroke) == null || card.strokeWidth != width) {
+                    card.setTag(R.id.tv_card_stroke, Pair(card.strokeWidth, card.strokeColorStateList))
+                }
+                card.strokeWidth = width
+                card.strokeColor = Color.WHITE
+            }
+        }
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if ((playerFragment as? PlayerFragment)?.handleTvKey(event) == true) return true
         return super.dispatchKeyEvent(event)
@@ -1024,6 +1052,8 @@ class MainActivity : AppCompatActivity() {
         }
         viewModel.sleepTimer?.cancel()
         viewModel.sleepTimerEndTime = 0L
+        // TV remote: back to the card the stream was opened from
+        lastFocusedCard?.get()?.takeIf { it.isAttachedToWindow }?.requestFocus()
     }
 
     private fun restorePlayerFragment() {

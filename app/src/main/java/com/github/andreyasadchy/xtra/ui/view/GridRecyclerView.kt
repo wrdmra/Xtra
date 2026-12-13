@@ -1,8 +1,10 @@
 package com.github.andreyasadchy.xtra.ui.view
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.util.AttributeSet
+import android.view.View
 import androidx.recyclerview.widget.DividerItemDecoration
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -19,7 +21,7 @@ class GridRecyclerView : RecyclerView {
     private val prefs = context.prefs()
     private val material3 = prefs.getBoolean(C.UI_THEME_MATERIAL3, true)
     private val portraitColumns = prefs.getString(C.PORTRAIT_COLUMN_COUNT, "1")!!.toInt()
-    private val landscapeColumns = prefs.getString(C.LANDSCAPE_COLUMN_COUNT, "2")!!.toInt()
+    private val landscapeColumns = prefs.getString(C.LANDSCAPE_COLUMN_COUNT, context.getString(R.string.landscapeColumns))!!.toInt()
 
     private val gridLayoutManager: GridLayoutManager
 
@@ -28,6 +30,25 @@ class GridRecyclerView : RecyclerView {
         gridLayoutManager = GridLayoutManager(context, columns)
         layoutManager = gridLayoutManager
         addItemDecoration(columns)
+        if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) {
+            // TV remote: focus must land on the cards, not on the list itself
+            isFocusable = false
+            addOnChildAttachStateChangeListener(object : OnChildAttachStateChangeListener {
+                override fun onChildViewAttachedToWindow(view: View) {
+                    // first card gets the initial focus while nothing else in the content has it
+                    if (getChildAdapterPosition(view) == 0) {
+                        post {
+                            val focused = rootView.findFocus()
+                            if (isShown && (focused == null || focused.id == R.id.search)) {
+                                view.requestFocus()
+                            }
+                        }
+                    }
+                }
+
+                override fun onChildViewDetachedFromWindow(view: View) {}
+            })
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
