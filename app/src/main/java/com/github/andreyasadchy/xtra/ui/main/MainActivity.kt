@@ -23,6 +23,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.os.ext.SdkExtensions
 import android.text.format.Formatter
+import android.view.KeyEvent
 import android.view.Menu
 import android.view.View
 import android.view.ViewGroup
@@ -656,6 +657,11 @@ class MainActivity : AppCompatActivity() {
             },
             ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle()
         )
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if ((playerFragment as? PlayerFragment)?.handleTvKey(event) == true) return true
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onUserLeaveHint() {

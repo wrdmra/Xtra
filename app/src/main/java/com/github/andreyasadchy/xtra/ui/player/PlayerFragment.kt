@@ -20,7 +20,9 @@ import android.text.format.DateFormat
 import android.text.format.DateUtils
 import android.util.TypedValue
 import android.view.GestureDetector
+import android.view.FocusFinder
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.RoundedCorner
@@ -128,8 +130,79 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
 
     private val backPressedCallback = object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
-            minimize()
+            if (isTv) {
+                // TV: BACK hides the controls first, then closes the player (no mini player on TV)
+                if (binding.playerControls.root.isVisible) {
+                    hideController(true)
+                } else {
+                    close()
+                    (activity as? MainActivity)?.closePlayer()
+                }
+            } else {
+                minimize()
+            }
         }
+    }
+
+    private fun focusFirstControl(root: ViewGroup) {
+        with(binding.playerControls) {
+            // the default geometry search jumps into the title text, so link the right-hand columns explicitly
+            toggleChat.nextFocusUpId = R.id.quality
+            fullscreen.nextFocusUpId = R.id.menu
+            quality.nextFocusDownId = R.id.toggleChat
+            menu.nextFocusDownId = R.id.fullscreen
+        }
+        root.getFocusables(View.FOCUS_FORWARD).forEach {
+            if (it !is android.widget.Button && it !is android.widget.ImageButton && it.foreground == null) {
+                it.foreground = requireContext().getDrawable(R.drawable.player_layout_focus_fg)
+            }
+        }
+        val playPause = binding.playerControls.playPause
+        if (playPause.isShown) {
+            playPause.requestFocus()
+        } else {
+            root.getFocusables(View.FOCUS_FORWARD).firstOrNull { it.isShown }?.requestFocus()
+        }
+    }
+
+    protected val isTv by lazy { requireContext().packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }
+
+    /** TV remote: first key press shows the controls; arrows move focus only inside the controls. */
+    fun handleTvKey(event: KeyEvent): Boolean {
+        if (!isTv || !isMaximized || view == null || !useController) return false
+        val root = binding.playerControls.root as ViewGroup
+        val down = event.action == KeyEvent.ACTION_DOWN
+        val direction = when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> View.FOCUS_UP
+            KeyEvent.KEYCODE_DPAD_DOWN -> View.FOCUS_DOWN
+            KeyEvent.KEYCODE_DPAD_LEFT -> View.FOCUS_LEFT
+            KeyEvent.KEYCODE_DPAD_RIGHT -> View.FOCUS_RIGHT
+            else -> null
+        }
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                val focused = root.findFocus()
+                if (!root.isVisible || root.alpha < 1f || focused == null) {
+                    if (down) {
+                        showController(force = true)
+                        focusFirstControl(root)
+                    }
+                    return true
+                }
+                showController() // restart the auto-hide timer
+                if (direction != null) {
+                    if (down) FocusFinder.getInstance().findNextFocus(root, focused, direction)?.requestFocus()
+                    return true // never let focus leave the controls (the list behind the player is still focusable)
+                }
+                return false // OK clicks the focused control
+            }
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                if (event.action == KeyEvent.ACTION_DOWN) playPause()
+                return true
+            }
+        }
+        return false
     }
 
     open fun getCurrentPosition(): Long? = null
@@ -615,7 +688,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                                 seek(position)
                             } else {
                                 if (controllerAutoHide && controllerHideOnTouch) {
-                                    binding.playerControls.root.postDelayed(controllerHideAction, 3000)
+                                    binding.playerControls.root.postDelayed(controllerHideAction, if (isTv) 5000 else 3000)
                                 }
                             }
                         }
@@ -1691,7 +1764,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
         with(binding) {
             if (canEnterPictureInPicture()) {
                 if (!controllerHideOnTouch && !controllerIsAnimating && controllerAutoHide && !binding.playerControls.progressBar.isPressed) {
-                    playerControls.root.postDelayed(controllerHideAction, 3000)
+                    playerControls.root.postDelayed(controllerHideAction, if (isTv) 5000 else 3000)
                 }
                 controllerHideOnTouch = true
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -1735,7 +1808,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                                     controllerIsAnimating = false
                                     setListener(null)
                                     if (view != null && controllerAutoHide && controllerHideOnTouch && !binding.playerControls.progressBar.isPressed) {
-                                        binding.playerControls.root.postDelayed(controllerHideAction, 3000)
+                                        binding.playerControls.root.postDelayed(controllerHideAction, if (isTv) 5000 else 3000)
                                     }
                                 }
                             }
@@ -1746,7 +1819,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
             } else {
                 binding.playerControls.root.removeCallbacks(controllerHideAction)
                 if (controllerAutoHide && controllerHideOnTouch && !binding.playerControls.progressBar.isPressed) {
-                    binding.playerControls.root.postDelayed(controllerHideAction, 3000)
+                    binding.playerControls.root.postDelayed(controllerHideAction, if (isTv) 5000 else 3000)
                 }
             }
         } else {
@@ -1756,7 +1829,7 @@ abstract class PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment
                 binding.playerControls.root.alpha = 1f
                 binding.playerControls.root.visibility = View.VISIBLE
                 if (controllerAutoHide && controllerHideOnTouch && !binding.playerControls.progressBar.isPressed) {
-                    binding.playerControls.root.postDelayed(controllerHideAction, 3000)
+                    binding.playerControls.root.postDelayed(controllerHideAction, if (isTv) 5000 else 3000)
                 }
             }
         }
